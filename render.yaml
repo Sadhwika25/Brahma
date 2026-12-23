@@ -1,0 +1,50 @@
+services:
+  - type: web
+    name: brahma-api
+    runtime: python
+    rootDir: services/api
+    plan: free
+    buildCommand: pip install ".[postgres]"
+    startCommand: uvicorn app.main:app --host 0.0.0.0 --port $PORT
+    healthCheckPath: /api/v1/health/live
+    envVars:
+      - key: APP_NAME
+        value: Brahma
+      - key: APP_MODE
+        value: production
+      - key: TIMEZONE
+        value: Asia/Kolkata
+      - key: DEFAULT_CURRENCY
+        value: INR
+      - key: PUBLIC_ORIGIN
+        sync: false
+      - key: DATABASE_URL
+        sync: false
+      - key: YOUTUBE_API_KEY
+        sync: false
+      - key: YOUTUBE_ALLOW_JEV_PIPELINE
+        value: "true"
+      - key: YOUTUBE_DEFAULT_FETCH_LIMIT
+        value: "50"
+      - key: YOUTUBE_MAX_FETCH_LIMIT
+        value: "100"
+      - key: TYPESAFE_API_KEY
+        sync: false
+      - key: TYPESAFE_API_URL
+        value: https://opencode.ai/inference/systemone/v1/systemone
+      - key: TYPESAFE_MODEL_VERSION
+        value: jev-1.13-free
+      - key: LLM_PROVIDER
+        value: gemini
+      - key: LLM_API_KEY
+        sync: false
+      - key: LLM_WRITER_MODEL
+        value: gemini-3.5-flash-lite
+      - key: LLM_VALIDATOR_MODEL
+        value: gemini-3.5-flash-lite
+      - key: EMAIL_PROVIDER
+        value: brevo
+      - key: EMAIL_API_KEY
+        sync: false
+      - key: EMAIL_FROM_ADDRESS
+        value: saminenisadhwika@gmail.com
