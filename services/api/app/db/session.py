@@ -16,11 +16,16 @@ from app.core.config import get_settings
 
 
 def _normalize_db_url(raw_url: str) -> str:
-    if raw_url.startswith("postgres://"):
-        return "postgresql+psycopg://" + raw_url[len("postgres://") :]
-    if raw_url.startswith("postgresql://"):
-        return "postgresql+psycopg://" + raw_url[len("postgresql://") :]
-    return raw_url
+    url = raw_url.strip()
+    if url.startswith("DATABASE_URL="):
+        url = url[len("DATABASE_URL=") :].strip()
+    if len(url) >= 2 and url[0] == url[-1] and url[0] in ('"', "'"):
+        url = url[1:-1].strip()
+    if url.startswith("postgres://"):
+        return "postgresql+psycopg://" + url[len("postgres://") :]
+    if url.startswith("postgresql://"):
+        return "postgresql+psycopg://" + url[len("postgresql://") :]
+    return url
 
 
 _settings = get_settings()
