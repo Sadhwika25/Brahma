@@ -183,6 +183,33 @@ export async function fetchPersona(wsId: string, profId: string): Promise<Person
   return resp.json() as Promise<PersonaRecord>;
 }
 
+export interface ChannelAnalysis {
+  provenance: string;
+  channel: {
+    id: string;
+    title: string;
+    custom_url: string;
+    subscriber_count: number | null;
+    video_count: number | null;
+  };
+  analyzed_video_count: number;
+  inferred: {
+    observed_positioning: string;
+    pillars: string[];
+    audience_guess: string;
+    language_guess: string;
+    search_seed: string;
+    tone_summary: string;
+    uncertainties: string[];
+  };
+}
+
+export const analyzeYouTubeChannel = (wsId: string, profId: string, handleOrUrl: string) =>
+  req<ChannelAnalysis>(`/workspaces/${wsId}/profiles/${profId}/analyze-youtube`, {
+    method: 'POST',
+    body: JSON.stringify({ handle_or_url: handleOrUrl }),
+  });
+
 export const approvePersona = (wsId: string, profId: string, body: Record<string, unknown>) =>
   req<{ version: number }>(`/workspaces/${wsId}/profiles/${profId}/persona/approve`, {
     method: 'POST',

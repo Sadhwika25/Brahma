@@ -9,9 +9,16 @@ from fastapi import APIRouter, Depends, HTTPException, status
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
-from app.ai.gemini_adapter import generate_structured_brief, validate_candidate_blind
+from app.ai.gemini_adapter import (
+    generate_structured_brief,
+    infer_persona_from_channel_metadata,
+    validate_candidate_blind,
+)
 from app.connectors.registry import build_capability_registry
-from app.connectors.youtube_collector import collect_youtube_fresh_videos
+from app.connectors.youtube_collector import (
+    collect_youtube_fresh_videos,
+    fetch_youtube_channel_recent_videos,
+)
 from app.core.config import get_settings
 from app.core.security import Permission
 from app.db.models import (
@@ -107,6 +114,50 @@ def list_persona_versions(
         }
         for r in rows
     ]
+
+
+class AnalyzeYouTubeRequest(BaseModel):
+    handle_or_url: str = Field(min_length=2, max_length=255)
+
+
+@router.post("/profiles/{profile_id}/analyze-youtube")
+def analyze_youtube_channel(
+    profile_id: str,
+    req: AnalyzeYouTubeRequest,
+    ctx: tuple[Workspace, Membership] = Depends(require_workspace_member),
+) -> dict:
+    """Observe a creator's public YouTube channel and return an editable draft persona."""
+    _, m = ctx
+    ensure_permission(m, Permission.CONTENT_WRITE)
+    settings = get_settings()
+    ch_res = fetch_youtube_channel_recent_videos(
+        api_key=settings.youtube_api_key,
+        handle_or_url=req.handle_or_url,
+        max_videos=20,
+    )
+    if not ch_res.get("ok"):
+        raise HTTPException(status_code=400, detail=ch_res.get("error", "Channel lookup failed"))
+
+    ch = ch_res["channel"]
+    titles = [v["title"] for v in ch_res.get("recent_videos", []) if v.get("title")]
+    inf = infer_persona_from_channel_metadata(
+        api_key=settings.llm_api_key,
+        model=settings.llm_writer_model,
+        channel_title=ch["title"],
+        channel_description=ch["description"],
+        country=ch["country"],
+        recent_titles=titles,
+    )
+    if not inf.get("ok"):
+        raise HTTPException(status_code=502, detail=inf.get("error", "Persona inference failed"))
+
+    return {
+        "creator_profile_id": profile_id,
+        "provenance": "observed_public_metadata",
+        "channel": ch,
+        "analyzed_video_count": len(titles),
+        "inferred": inf["inferred"],
+    }
 
 
 @router.post("/profiles/{profile_id}/persona/approve", status_code=status.HTTP_201_CREATED)

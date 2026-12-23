@@ -21,6 +21,7 @@ import {
   Youtube,
 } from 'lucide-react';
 import {
+  analyzeYouTubeChannel,
   approvePersona,
   createBrand,
   createContact,
@@ -115,6 +116,9 @@ export default function App() {
   const [obExclusions, setObExclusions] = useState('');
   const [obSeed, setObSeed] = useState('');
   const [obBusy, setObBusy] = useState(false);
+  const [obYtHandle, setObYtHandle] = useState('');
+  const [obAnalyzing, setObAnalyzing] = useState(false);
+  const [obObservedNote, setObObservedNote] = useState<string | null>(null);
 
   // Quick Revenue form state
   const [newBrandName, setNewBrandName] = useState('');
@@ -335,6 +339,51 @@ export default function App() {
           <form onSubmit={handleFinishOnboarding} style={{ display: 'flex', flexDirection: 'column', gap: 14, marginTop: 18 }}>
             {obStep === 1 && (
               <>
+                <div className="box" style={{ marginTop: 0, background: 'rgba(50, 215, 75, 0.06)', borderColor: '#296b3a' }}>
+                  <div style={{ fontSize: 12.5, fontWeight: 700, color: '#4ef065' }}>
+                    Already have a YouTube channel? Auto-fill your persona
+                  </div>
+                  <p style={{ fontSize: 11.5, color: '#98b39e', marginTop: 4 }}>
+                    We observe your latest public videos to pre-fill your niche, pillars &amp; audience (editable before saving).
+                  </p>
+                  <div style={{ display: 'flex', gap: 8, marginTop: 10 }}>
+                    <input
+                      className="input"
+                      placeholder="@yourhandle or youtube.com/@yourhandle"
+                      value={obYtHandle}
+                      onChange={(e) => setObYtHandle(e.target.value)}
+                    />
+                    <button
+                      type="button"
+                      className="btn-emerald"
+                      disabled={obAnalyzing || !obYtHandle.trim()}
+                      onClick={async () => {
+                        if (!ws || !prof || !obYtHandle.trim()) return;
+                        setObAnalyzing(true);
+                        setObObservedNote(null);
+                        try {
+                          const res = await analyzeYouTubeChannel(ws.id, prof.id, obYtHandle.trim());
+                          setObPositioning(res.inferred.observed_positioning);
+                          setObPillars(res.inferred.pillars.join(', '));
+                          setObAudience(res.inferred.audience_guess);
+                          setObLang(res.inferred.language_guess || 'en-IN');
+                          setObSeed(res.inferred.search_seed || res.inferred.pillars[0] || '');
+                          setObObservedNote(
+                            `Observed ${res.channel.title} (${res.analyzed_video_count} public videos · ${res.channel.subscriber_count?.toLocaleString() ?? 'N/A'} subs). Inferred from public metadata — edit anything before approving!`,
+                          );
+                        } catch (err) {
+                          setObObservedNote(err instanceof Error ? err.message : 'Channel lookup failed');
+                        } finally {
+                          setObAnalyzing(false);
+                        }
+                      }}
+                    >
+                      {obAnalyzing ? 'Analyzing...' : 'Analyze'}
+                    </button>
+                  </div>
+                  {obObservedNote && <div style={{ fontSize: 11.5, color: '#eef7f0', marginTop: 8 }}>{obObservedNote}</div>}
+                </div>
+
                 <label style={{ fontSize: 12.5, color: '#98b39e' }}>
                   Niche / desired positioning *
                   <input className="input" required style={{ marginTop: 6 }} placeholder="e.g. Explain AI & hardware through accessible stories" value={obPositioning} onChange={(e) => setObPositioning(e.target.value)} />

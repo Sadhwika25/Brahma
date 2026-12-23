@@ -177,3 +177,62 @@ Return ONLY valid JSON:
             "claims_to_verify": [str(c) for c in p.get("claims_to_verify", [])][:3],
         },
     }
+
+
+def infer_persona_from_channel_metadata(
+    *,
+    api_key: str,
+    model: str = "gemini-3.5-flash-lite",
+    channel_title: str,
+    channel_description: str,
+    country: str,
+    recent_titles: list[str],
+) -> dict[str, Any]:
+    """Infer an editable OBSERVED persona from public YouTube titles & description.
+
+    Honestly labeled `observed_public_metadata` — never claims private retention/CTR/revenue.
+    """
+    sys_msg = (
+        "You analyze a creator's PUBLIC YouTube channel metadata to infer an editable draft persona. "
+        "Never pretend you watched the videos or saw private retention/CTR/revenue analytics. "
+        "Return ONLY valid JSON."
+    )
+    titles_block = "\n".join(f"- {t}" for t in recent_titles[:20])
+    user_msg = f"""Analyze this public YouTube channel:
+Channel title: {channel_title}
+Country: {country or "unknown"}
+Description: {channel_description or "none"}
+Recent public video titles:
+{titles_block}
+
+Return ONLY valid JSON with these exact keys:
+{{
+  "observed_positioning": "<1 concise sentence describing what this channel covers today>",
+  "pillars": ["<pillar 1>", "<pillar 2>", "<pillar 3>"],
+  "audience_guess": "<1 concise sentence on likely target audience>",
+  "language_guess": "<BCP-47 or short code like en-IN, en-US, hi-IN, te-IN>",
+  "search_seed": "<2-3 word main search topic for fresh discovery>",
+  "tone_summary": "<2-4 word tone summary>",
+  "uncertainties": ["<1 concise note on what public metadata cannot reveal>"]
+}}"""
+
+    res = _call_gemini(api_key=api_key, model=model, system_prompt=sys_msg, user_prompt=user_msg)
+    if not res.get("ok"):
+        return res
+    try:
+        p = _extract_json(res["text"])
+    except Exception as exc:
+        return {"ok": False, "error": f"Persona inference JSON error: {exc}"}
+    return {
+        "ok": True,
+        "provenance": "observed_public_metadata",
+        "inferred": {
+            "observed_positioning": str(p.get("observed_positioning", "")),
+            "pillars": [str(x) for x in p.get("pillars", [])][:5],
+            "audience_guess": str(p.get("audience_guess", "")),
+            "language_guess": str(p.get("language_guess", "en-IN")),
+            "search_seed": str(p.get("search_seed", "")),
+            "tone_summary": str(p.get("tone_summary", "")),
+            "uncertainties": [str(u) for u in p.get("uncertainties", [])][:3],
+        },
+    }

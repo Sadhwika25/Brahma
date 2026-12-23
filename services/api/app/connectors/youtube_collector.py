@@ -147,3 +147,89 @@ def collect_youtube_fresh_videos(
         "quota_search_calls": search_calls,
         "errors": errors,
     }
+
+
+def _extract_channel_identifier(raw_input: str) -> tuple[str, str]:
+    """Return ('id'|'handle', value) from a YouTube URL, @handle, or UC... channel ID."""
+    text = raw_input.strip()
+    if "/channel/" in text:
+        cid = text.split("/channel/", 1)[1].split("/", 1)[0].split("?", 1)[0].strip()
+        return "id", cid
+    if "/@" in text:
+        handle = text.split("/@", 1)[1].split("/", 1)[0].split("?", 1)[0].strip()
+        return "handle", handle
+    if text.startswith("UC") and len(text) >= 20:
+        return "id", text
+    return "handle", text.lstrip("@").strip()
+
+
+def fetch_youtube_channel_recent_videos(
+    *,
+    api_key: str,
+    handle_or_url: str,
+    max_videos: int = 20,
+    timeout: int = 20,
+) -> dict[str, Any]:
+    """Fetch public channel profile + latest uploads playlist videos (~3 quota units total)."""
+    if not api_key:
+        return {"ok": False, "error": "Missing YOUTUBE_API_KEY"}
+    kind, ident = _extract_channel_identifier(handle_or_url)
+    if not ident:
+        return {"ok": False, "error": "Please enter a YouTube @handle, channel URL, or UC... ID."}
+
+    params: dict[str, str] = {"part": "snippet,statistics,contentDetails", "key": api_key}
+    if kind == "id":
+        params["id"] = ident
+    else:
+        params["forHandle"] = ident
+
+    try:
+        with httpx.Client(timeout=timeout) as client:
+            ch_resp = client.get("https://www.googleapis.com/youtube/v3/channels", params=params)
+            if ch_resp.status_code != 200:
+                return {"ok": False, "error": f"YouTube channels.list HTTP {ch_resp.status_code}"}
+            items = ch_resp.json().get("items", [])
+            if not items:
+                return {"ok": False, "error": f"No public YouTube channel found for '{handle_or_url}'."}
+            ch = items[0]
+            snip = ch.get("snippet") or {}
+            stats = ch.get("statistics") or {}
+            uploads_id = ((ch.get("contentDetails") or {}).get("relatedPlaylists") or {}).get("uploads")
+            videos: list[dict[str, Any]] = []
+
+            if uploads_id:
+                pl_resp = client.get(
+                    "https://www.googleapis.com/youtube/v3/playlistItems",
+                    params={
+                        "part": "snippet,contentDetails",
+                        "playlistId": uploads_id,
+                        "maxResults": min(30, max_videos),
+                        "key": api_key,
+                    },
+                )
+                if pl_resp.status_code == 200:
+                    for it in pl_resp.json().get("items", []):
+                        vs = it.get("snippet") or {}
+                        videos.append({
+                            "video_id": (it.get("contentDetails") or {}).get("videoId", ""),
+                            "title": vs.get("title", ""),
+                            "description": (vs.get("description") or "")[:200],
+                            "published_at": vs.get("publishedAt", ""),
+                        })
+    except httpx.HTTPError as exc:
+        return {"ok": False, "error": str(exc)}
+
+    return {
+        "ok": True,
+        "channel": {
+            "id": ch.get("id"),
+            "title": snip.get("title", ""),
+            "custom_url": snip.get("customUrl", ""),
+            "description": (snip.get("description") or "")[:400],
+            "country": snip.get("country", ""),
+            "subscriber_count": int(stats["subscriberCount"]) if "subscriberCount" in stats else None,
+            "video_count": int(stats["videoCount"]) if "videoCount" in stats else None,
+        },
+        "recent_videos": videos,
+        "provenance": "observed_public_metadata",
+    }
